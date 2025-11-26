@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Veearvesti Näitude Süsteem</title>
+    <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/css/bootstrap.min.css">
+    <style>
+        body {
+            padding: 20px;
+            font-family: Arial, sans-serif;
+        }
+        h1, h4, .btn {
+            font-family: cursive;
+        }
+        .login-container {
+            max-width: 400px;
+            margin: 100px auto;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            background-color: #f9f9f9;
+        }
+        .user-info {
+            background-color: #f0f0f0;
+            padding: 10px;
+            margin-bottom: 20px;
+            border-radius: 5px;
+        }
+        .stats-box {
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+            background-color: #e8f4f8;
+        }
+        .unpaid {
+            background-color: #f8d7da;
+        }
+        .paid {
+            background-color: #d4edda;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <!-- Sisselogimise ekraan -->
+        <div v-if="!isLoggedIn" class="login-container">
+            <h2 class="text-center">{{ isRegistering ? 'Registreeru' : 'Logi sisse' }}</h2>
+            <form @submit.prevent="isRegistering ? register() : login()">
+                <div class="form-group">
+                    <label>Email:</label>
+                    <input v-model="loginForm.email" type="email" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label>Parool:</label>
+                    <input v-model="loginForm.password" type="password" class="form-control" required>
+                </div>
+                <div v-if="isRegistering">
+                    <div class="form-group">
+                        <label>Nimi:</label>
+                        <input v-model="loginForm.name" type="text" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Korteri number:</label>
+                        <input v-model="loginForm.apartmentNumber" type="text" class="form-control" required>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block">
+                    {{ isRegistering ? 'Registreeru' : 'Logi sisse' }}
+                </button>
+                <button type="button" @click="isRegistering = !isRegistering" class="btn btn-link btn-block">
+                    {{ isRegistering ? 'Juba on konto? Logi sisse' : 'Pole kontot? Registreeru' }}
+                </button>
+                <div v-if="error" class="alert alert-danger" style="margin-top: 10px;">{{ error }}</div>
+            </form>
+        </div>
+
+        <!-- Peamine rakendus -->
+        <div v-else>
+            <div class="user-info">
+                <strong>Tere, {{ currentUser.name }}!</strong> 
+                ({{ currentUser.role === 'admin' ? 'Administraator' : 'Kasutaja' }})
+                <span v-if="currentUser.apartmentNumber"> | Korter: {{ currentUser.apartmentNumber }}</span>
+                <button @click="showEditProfile" class="btn btn-info btn-xs" style="margin-left: 10px;">Muuda profiili</button>
+                <button @click="showChangePassword" class="btn btn-warning btn-xs" style="margin-left: 5px;">Muuda parooli</button>
+                <button @click="logout" class="btn btn-danger btn-xs pull-right">Logi välja</button>
+            </div>
+
+            <h1>Veearvesti Näitude Süsteem</h1>
+
+            <!-- Statistika -->
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="stats-box">
+                        <h4>Maksmata Arved</h4>
+                        <p><strong>Kokku: {{ unpaidBills.count }} arvet</strong></p>
+                        <p>Summa: <strong>€{{ unpaidBills.totalAmount }}</strong></p>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="stats-box">
+                        <h4>Aastaaruanne</h4>
+                        <input v-model="reportYear" type="number" class="form-control" style="display:inline-block; width:100px;" @change="loadAnnualReport">
+                        <button @click="loadAnnualReport" class="btn btn-info btn-sm">Kuva</button>
+                        <p v-if="annualReport.summary">Kokku: €{{ annualReport.summary.totalAmount }}</p>
+                    </div>
+                </div>
+            </div>
+
+            <button type="button" class="btn btn-success" style="margin: 15px 0;" data-toggle="modal" data-target="#addReadingModal">
+                Lisa uus näit
+            </button>
+
+            <button v-if="currentUser.role === 'admin' && unpaidBills.count > 0" 
+                    type="button" 
+                    class="btn btn-warning" 
+                    style="margin: 15px 0 15px 10px;" 
+                    @click="sendAllReminders">
+                Saada kõik meeldetuletused ({{unpaidBills.count}})
+            </button>
+
+            <!-- Filter -->
+            <div class="form-inline" style="margin-bottom: 15px;">
+                <label>Algus:</label>
+                <input v-model="filter.startDate" type="date" class="form-control">
+                <label style="margin-left: 10px;">Lõpp:</label>
+                <input v-model="filter.endDate" type="date" class="form-control">
+                <button @click="loadReadings" class="btn btn-primary">Filtreeri</button>
+                <button @click="clearFilter" class="btn btn-default">Tühista</button>
+            </div>
+
+            <!-- Lugemiste tabel -->
+            <table class="table table-striped table-bordered">
+                <thead>
+                    <tr>
+                        <th @click="setSort('apartmentNumber')" style="cursor: pointer;">Korter</th>
+                        <th @click="setSort('userName')" style="cursor: pointer;">Nimi</th>
+                        <th @click="setSort('date')" style="cursor: pointer;">Kuupäev</th>
+                        <th>Külm vesi (m³)</th>
+                        <th>Soe vesi (m³)</th>
+                        <th>Summa (€)</th>
+                        <th>Staatus</th>
+                        <th>Tegevused</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="reading in sortedReadings" :key="reading._id" :class="reading.isPaid ? 'paid' : 'unpaid'">
+                        <td>{{ reading.apartmentNumber }}</td>
+                        <td>{{ reading.userName }}</td>
+                        <td>{{ formatDate(reading.date) }}</td>
+                        <td>{{ reading.coldWater }}</td>
+                        <td>{{ reading.hotWater }}</td>
+                        <td>€{{ reading.amount.toFixed(2) }}</td>
+                        <td>
+                            <span v-if="reading.isPaid" class="label label-success">Makstud</span>
+                            <span v-else class="label label-danger">Maksmata</span>
+                        </td>
+                        <td>
+                            <button @click="editReading(reading)" class="btn btn-info btn-xs">Muuda</button>
+                            <button @click="deleteReading(reading._id)" class="btn btn-danger btn-xs">Kustuta</button>
+                            <button v-if="currentUser.role === 'admin' && !reading.isPaid" 
+                                    @click="markAsPaid(reading._id)" 
+                                    class="btn btn-success btn-xs">
+                                Märgi makstuks
+                            </button>
+                            <button v-if="currentUser.role === 'admin' && reading.isPaid" 
+                                    @click="markAsUnpaid(reading._id)" 
+                                    class="btn btn-warning btn-xs">
+                                Märgi maksmata
+                            </button>
+                            <button v-if="currentUser.role === 'admin' && !reading.isPaid" 
+                                    @click="sendReminder(reading._id)" 
+                                    class="btn btn-primary btn-xs">
+                                Saada meeldetuletus
+                            </button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <!-- Lisa lugemise modaal -->
+            <div id="addReadingModal" class="modal" tabindex="-1">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <button type="button" class="close" data-dismiss="modal">&times;</button>
+                            <h4 class="modal-title">Lisa uus näit</h4>
+                        </div>
+                        <div class="modal-body">
+                            <div class="form-group">
+                                <label>Korteri number:</label>
+                                <input v-model="newReading.apartmentNumber" type="text" class="form-control" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Kuupäev:</label>
+                                <input v-model="newReading.date" type="date" class="form-control" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Külm vesi (m³):</label>
+                                <input v-model.number="newReading.coldWater" type="number" step="0.1" class="form-control" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Soe vesi (m³):</label>
+                                <input v-model.number="newReading.hotWater" type="number" step="0.1" class="form-control" required>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-success" @click="addReading">Lisa</button>
+                            <button type="button" class="btn btn-default" data-dismiss="modal">Tühista</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Muuda lugemise modaal -->
+            <div id="editReadingModal" class="modal" tabindex="-1">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <button type="button" class="close" data-dismiss="modal">&times;</button>
+                            <h4 class="modal-title">Muuda näitu</h4>
+                        </div>
+                        <div class="modal-body">
+                            <div class="form-group">
+                                <label>Külm vesi (m³):</label>
+                                <input v-model.number="editingReading.coldWater" type="number" step="0.1" class="form-control">
+                            </div>
+                            <div class="form-group">
+                                <label>Soe vesi (m³):</label>
+                                <input v-model.number="editingReading.hotWater" type="number" step="0.1" class="form-control">
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-primary" @click="updateReading">Salvesta</button>
+                            <button type="button" class="btn btn-default" data-dismiss="modal">Tühista</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Muuda profiili modaal -->
+            <div id="editProfileModal" class="modal" tabindex="-1">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <button type="button" class="close" data-dismiss="modal">&times;</button>
+                            <h4 class="modal-title">Muuda profiili</h4>
+                        </div>
+                        <div class="modal-body">
+                            <div class="form-group">
+                                <label>Nimi:</label>
+                                <input v-model="profileForm.name" type="text" class="form-control" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Email:</label>
+                                <input v-model="profileForm.email" type="email" class="form-control" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Korteri number:</label>
+                                <input v-model="profileForm.apartmentNumber" type="text" class="form-control">
+                                <small class="text-muted">Jäta tühjaks, kui ei oma korterit</small>
+                            </div>
+                            <div v-if="profileError" class="alert alert-danger">{{ profileError }}</div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-primary" @click="updateProfile">Salvesta</button>
+                            <button type="button" class="btn btn-default" data-dismiss="modal">Tühista</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Muuda parooli modaal -->
+            <div id="changePasswordModal" class="modal" tabindex="-1">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <button type="button" class="close" data-dismiss="modal">&times;</button>
+                            <h4 class="modal-title">Muuda parooli</h4>
+                        </div>
+                        <div class="modal-body">
+                            <div class="form-group">
+                                <label>Praegune parool:</label>
+                                <input v-model="passwordForm.currentPassword" type="password" class="form-control" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Uus parool:</label>
+                                <input v-model="passwordForm.newPassword" type="password" class="form-control" required minlength="6">
+                                <small class="text-muted">Vähemalt 6 tähemärki</small>
+                            </div>
+                            <div class="form-group">
+                                <label>Kinnita uus parool:</label>
+                                <input v-model="passwordForm.confirmPassword" type="password" class="form-control" required>
+                            </div>
+                            <div v-if="passwordError" class="alert alert-danger">{{ passwordError }}</div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-primary" @click="changePassword">Salvesta</button>
+                            <button type="button" class="btn btn-default" data-dismiss="modal">Tühista</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
+    <script src="https://unpkg.com/vue@3.5.22/dist/vue.global.js"></script>
+    <script>
+        const API_URL = 'http://localhost:8080/api';
+        
+        const app = Vue.createApp({
+            data() {
+                return {
+                    isLoggedIn: false,
+                    isRegistering: false,
+                    token: null,
+                    currentUser: {},
+                    loginForm: {
+                        email: '',
+                        password: '',
+                        name: '',
+                        apartmentNumber: ''
+                    },
+                    profileForm: {
+                        name: '',
+                        email: '',
+                        apartmentNumber: ''
+                    },
+                    profileError: '',
+                    passwordForm: {
+                        currentPassword: '',
+                        newPassword: '',
+                        confirmPassword: ''
+                    },
+                    passwordError: '',
+                    readings: [],
+                    unpaidBills: { count: 0, totalAmount: '0.00', bills: [] },
+                    annualReport: { summary: null, readings: [] },
+                    reportYear: new Date().getFullYear(),
+                    newReading: {
+                        apartmentNumber: '',
+                        date: new Date().toISOString().split('T')[0],
+                        coldWater: 0,
+                        hotWater: 0
+                    },
+                    editingReading: {},
+                    filter: {
+                        startDate: '',
+                        endDate: ''
+                    },
+                    sortKey: 'date',
+                    sortOrder: 'desc',
+                    error: ''
+                }
+            },
+            async created() {
+                this.token = localStorage.getItem('token');
+                if (this.token) {
+                    await this.loadUserData();
+                }
+            },
+            computed: {
+                sortedReadings() {
+                    return [...this.readings].sort((a, b) => {
+                        let modifier = this.sortOrder === 'asc' ? 1 : -1;
+                        if (a[this.sortKey] < b[this.sortKey]) return -1 * modifier;
+                        if (a[this.sortKey] > b[this.sortKey]) return 1 * modifier;
+                        return 0;
+                    });
+                }
+            },
+            methods: {
+                async apiCall(url, method = 'GET', body = null) {
+                    const options = {
+                        method,
+                        headers: {
+                            'Content-Type': 'application/json'
+                        }
+                    };
+                    
+                    if (this.token) {
+                        options.headers['Authorization'] = `Bearer ${this.token}`;
+                    }
+                    
+                    if (body) {
+                        options.body = JSON.stringify(body);
+                    }
+                    
+                    const response = await fetch(`${API_URL}${url}`, options);
+                    
+                    if (!response.ok) {
+                        const error = await response.json();
+                        throw new Error(error.message || error.title || 'An error occurred');
+                    }
+                    
+                    return response.json();
+                },
+                
+                async login() {
+                    try {
+                        this.error = '';
+                        const data = await this.apiCall('/Auth/login', 'POST', {
+                            email: this.loginForm.email,
+                            password: this.loginForm.password
+                        });
+                        
+                        this.token = data.token;
+                        localStorage.setItem('token', this.token);
+                        this.currentUser = data.user;
+                        this.isLoggedIn = true;
+                        
+                        await this.loadUserData();
+                    } catch (error) {
+                        this.error = error.message;
+                    }
+                },
+                
+                async register() {
+                    try {
+                        this.error = '';
+                        await this.apiCall('/Auth/register', 'POST', this.loginForm);
+                        alert('Registreerimine õnnestus! Nüüd saate sisse logida.');
+                        this.isRegistering = false;
+                        this.loginForm = { email: '', password: '', name: '', apartmentNumber: '' };
+                    } catch (error) {
+                        this.error = error.message;
+                    }
+                },
+                
+                logout() {
+                    localStorage.removeItem('token');
+                    this.token = null;
+                    this.isLoggedIn = false;
+                    this.currentUser = {};
+                    this.readings = [];
+                },
+                
+                showEditProfile() {
+                    this.profileForm = {
+                        name: this.currentUser.name || '',
+                        email: this.currentUser.email || '',
+                        apartmentNumber: this.currentUser.apartmentNumber || ''
+                    };
+                    this.profileError = '';
+                    $('#editProfileModal').modal('show');
+                },
+                
+                async updateProfile() {
+                    try {
+                        this.profileError = '';
+                        
+                        if (!this.profileForm.name || !this.profileForm.email) {
+                            this.profileError = 'Nimi ja email on kohustuslikud';
+                            return;
+                        }
+                        
+                        const updatedUser = await this.apiCall('/Users/me', 'PUT', this.profileForm);
+                        this.currentUser = updatedUser;
+                        $('#editProfileModal').modal('hide');
+                        alert('Profiil edukalt uuendatud!');
+                        await this.loadUserData();
+                    } catch (error) {
+                        this.profileError = error.message;
+                    }
+                },
+                
+                showChangePassword() {
+                    this.passwordForm = {
+                        currentPassword: '',
+                        newPassword: '',
+                        confirmPassword: ''
+                    };
+                    this.passwordError = '';
+                    $('#changePasswordModal').modal('show');
+                },
+                
+                async changePassword() {
+                    try {
+                        this.passwordError = '';
+                        
+                        if (this.passwordForm.newPassword !== this.passwordForm.confirmPassword) {
+                            this.passwordError = 'Uued paroolid ei ühti';
+                            return;
+                        }
+                        
+                        if (this.passwordForm.newPassword.length < 6) {
+                            this.passwordError = 'Parool peab olema vähemalt 6 tähemärki';
+                            return;
+                        }
+                        
+                        await this.apiCall('/Users/me/change-password', 'POST', this.passwordForm);
+                        $('#changePasswordModal').modal('hide');
+                        alert('Parool edukalt muudetud!');
+                    } catch (error) {
+                        this.passwordError = error.message;
+                    }
+                },
+                
+                async loadUserData() {
+                    try {
+                        this.currentUser = await this.apiCall('/Users/me');
+                        this.isLoggedIn = true;
+                        await this.loadReadings();
+                        await this.loadUnpaidBills();
+                        
+                        if (this.currentUser.apartmentNumber) {
+                            this.newReading.apartmentNumber = this.currentUser.apartmentNumber;
+                        }
+                    } catch (error) {
+                        console.error('Failed to load user data:', error);
+                        this.logout();
+                    }
+                },
+                
+                async loadReadings() {
+                    try {
+                        let url = '/Readings';
+                        const params = new URLSearchParams();
+                        
+                        if (this.filter.startDate) params.append('startDate', this.filter.startDate);
+                        if (this.filter.endDate) params.append('endDate', this.filter.endDate);
+                        
+                        if (params.toString()) url += '?' + params.toString();
+                        
+                        this.readings = await this.apiCall(url);
+                    } catch (error) {
+                        alert('Viga näitude laadimisel: ' + error.message);
+                    }
+                },
+                
+                async loadUnpaidBills() {
+                    try {
+                        this.unpaidBills = await this.apiCall('/Bills/unpaid');
+                    } catch (error) {
+                        console.error('Failed to load unpaid bills:', error);
+                    }
+                },
+                
+                async loadAnnualReport() {
+                    try {
+                        this.annualReport = await this.apiCall(`/Reports/annual?year=${this.reportYear}`);
+                    } catch (error) {
+                        alert('Viga aruande laadimisel: ' + error.message);
+                    }
+                },
+                
+                async addReading() {
+                    try {
+                        await this.apiCall('/Readings', 'POST', this.newReading);
+                        $('#addReadingModal').modal('hide');
+                        this.newReading = {
+                            apartmentNumber: this.currentUser.apartmentNumber || '',
+                            date: new Date().toISOString().split('T')[0],
+                            coldWater: 0,
+                            hotWater: 0
+                        };
+                        await this.loadReadings();
+                        await this.loadUnpaidBills();
+                    } catch (error) {
+                        alert('Viga näidu lisamisel: ' + error.message);
+                    }
+                },
+                
+                editReading(reading) {
+                    this.editingReading = { ...reading };
+                    $('#editReadingModal').modal('show');
+                },
+                
+                async updateReading() {
+                    try {
+                        await this.apiCall(`/Readings/${this.editingReading._id}`, 'PUT', {
+                            coldWater: this.editingReading.coldWater,
+                            hotWater: this.editingReading.hotWater
+                        });
+                        $('#editReadingModal').modal('hide');
+                        await this.loadReadings();
+                    } catch (error) {
+                        alert('Viga näidu uuendamisel: ' + error.message);
+                    }
+                },
+                
+                async deleteReading(id) {
+                    if (!confirm('Kas olete kindel, et soovite selle näidu kustutada?')) return;
+                    
+                    try {
+                        await this.apiCall(`/Readings/${id}`, 'DELETE');
+                        await this.loadReadings();
+                        await this.loadUnpaidBills();
+                    } catch (error) {
+                        alert('Viga näidu kustutamisel: ' + error.message);
+                    }
+                },
+                
+                async markAsPaid(id) {
+                    try {
+                        await this.apiCall(`/Bills/${id}/pay`, 'PATCH');
+                        await this.loadReadings();
+                        await this.loadUnpaidBills();
+                        alert('Arve märgitud makstuks!');
+                    } catch (error) {
+                        alert('Viga arve märkimisel: ' + error.message);
+                    }
+                },
+                
+                async markAsUnpaid(id) {
+                    if (!confirm('Kas olete kindel, et soovite selle arve märkida maksmata?')) return;
+                    
+                    try {
+                        await this.apiCall(`/Bills/${id}/unpay`, 'PATCH');
+                        await this.loadReadings();
+                        await this.loadUnpaidBills();
+                        alert('Arve märgitud maksmata!');
+                    } catch (error) {
+                        alert('Viga arve märkimisel: ' + error.message);
+                    }
+                },
+                
+                async sendReminder(id) {
+                    if (!confirm('Kas soovite saata meeldetuletuse e-posti kasutajale?')) return;
+                    
+                    try {
+                        const result = await this.apiCall(`/Bills/${id}/send-reminder`, 'POST');
+                        if (result.emailSent) {
+                            alert(`Meeldetuletus saadetud edukalt aadressile: ${result.recipient}`);
+                        } else {
+                            alert('Meeldetuletuse saatmine ebaõnnestus');
+                        }
+                    } catch (error) {
+                        alert('Viga meeldetuletuse saatmisel: ' + error.message);
+                    }
+                },
+                
+                async sendAllReminders() {
+                    if (!confirm(`Kas olete kindel, et soovite saata meeldetuletused kõigile kasutajatele (${this.unpaidBills.count} kasutajat)?`)) return;
+                    
+                    try {
+                        const result = await this.apiCall('/Bills/send-all-reminders', 'POST');
+                        alert(`${result.message}\n\nSaadetud: ${result.emailsSent}\nEbaõnnestunud: ${result.emailsFailed}`);
+                    } catch (error) {
+                        alert('Viga meeldetuletuste saatmisel: ' + error.message);
+                    }
+                },
+                
+                clearFilter() {
+                    this.filter = { startDate: '', endDate: '' };
+                    this.loadReadings();
+                },
+                
+                setSort(key) {
+                    if (this.sortKey === key) {
+                        this.sortOrder = this.sortOrder === 'asc' ? 'desc' : 'asc';
+                    } else {
+                        this.sortKey = key;
+                        this.sortOrder = 'asc';
+                    }
+                },
+                
+                formatDate(dateString) {
+                    return new Date(dateString).toLocaleDateString('et-EE');
+                }
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

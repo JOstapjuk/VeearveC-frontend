@@ -1,0 +1,775 @@
+---
+openapi: 3.0.1
+info:
+  title: Water Meter Reading Management API
+  description: API for managing water meter readings, bills, and user accounts for
+    apartment buildings
+  contact:
+    name: Water Meter API Support
+    email: support@example.com
+  version: v1
+paths:
+  "/api/Auth/register":
+    post:
+      tags:
+      - Authentication
+      summary: Registreeri uus elanik (ainult korteriomanikud)
+      description: "Registreerib uue kasutaja rolliga \"user\". Süsteemis on juba
+        olemas administraator.\r\n\r\nSample request:\r\n\r\n    POST /api/auth/register\r\n
+        \   {\r\n       \"email\": \"user@example.com\",\r\n       \"password\": \"SecurePassword123!\",\r\n
+        \      \"name\": \"John Doe\",\r\n       \"apartmentNumber\": \"101\"\r\n
+        \   }"
+      requestBody:
+        description: Kasutaja registreerimise andmed
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/RegisterDto"
+          text/json:
+            schema:
+              "$ref": "#/components/schemas/RegisterDto"
+          application/*+json:
+            schema:
+              "$ref": "#/components/schemas/RegisterDto"
+      responses:
+        '201':
+          description: Kasutaja registreeriti edukalt
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/UserDto"
+        '400':
+          description: Vigased sisendandmed või kasutaja juba eksisteerib
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ValidationProblemDetails"
+  "/api/Auth/login":
+    post:
+      tags:
+      - Authentication
+      summary: Kasutaja sisselogimine
+      description: "Sisselogimine tagastab JWT tokeni, mida kasutatakse autentimiseks
+        teiste API päringute jaoks.\r\n\r\nSample request:\r\n\r\n    POST /api/auth/login\r\n
+        \   {\r\n       \"email\": \"user@example.com\",\r\n       \"password\": \"SecurePassword123!\"\r\n
+        \   }"
+      requestBody:
+        description: Kasutaja sisselogimise andmed
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/LoginDto"
+          text/json:
+            schema:
+              "$ref": "#/components/schemas/LoginDto"
+          application/*+json:
+            schema:
+              "$ref": "#/components/schemas/LoginDto"
+      responses:
+        '200':
+          description: Sisselogimine õnnestus
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoginResponseDto"
+        '401':
+          description: Kehtetud autentimisandmed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+  "/api/Bills/unpaid":
+    get:
+      tags:
+      - Bills
+      summary: Tagastab kõik maksmata arved sisselogitud kasutaja jaoks
+      description: "Admin kasutajad näevad kõiki maksmata arveid süsteemis.\r\nTavalised
+        kasutajad näevad ainult oma maksmata arveid.\r\n\r\nSample request:\r\n\r\n
+        \   GET /api/bills/unpaid\r\n    Authorization: Bearer {your_token}"
+      responses:
+        '200':
+          description: Maksmata arved leiti edukalt
+        '400':
+          description: Viga päringu töötlemisel
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+  "/api/Bills/{id}/pay":
+    patch:
+      tags:
+      - Bills
+      summary: Märkida arve tasutuks (admin ainult)
+      description: "Võimaldab administraatoril märkida arve tasutuks. \r\nSeda funktsiooni
+        saavad kasutada ainult admin rolliga kasutajad.\r\n\r\nSample request:\r\n\r\n
+        \   PATCH /api/bills/507f1f77bcf86cd799439011/pay\r\n    Authorization: Bearer
+        {admin_token}"
+      parameters:
+      - name: id
+        in: path
+        description: Arve ID (lugemise ID)
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Arve märgitud tasutuks edukalt
+        '400':
+          description: Viga arve töötlemisel
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '403':
+          description: Ainult admin saab arveid tasutud märkida
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+  "/api/Bills/{id}/unpay":
+    patch:
+      tags:
+      - Bills
+      summary: Märkida arve mittemakstud (admin ainult)
+      description: "Võimaldab administraatoril märkida arve tagasi mittemakstud olekusse.\r\nKasulik,
+        kui arve oli ekslikult tasutuks märgitud.\r\n\r\nSample request:\r\n\r\n    PATCH
+        /api/bills/507f1f77bcf86cd799439011/unpay\r\n    Authorization: Bearer {admin_token}"
+      parameters:
+      - name: id
+        in: path
+        description: Arve ID (lugemise ID)
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Arve märgitud mittemakstud edukalt
+        '400':
+          description: Viga arve töötlemisel
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '403':
+          description: Ainult admin saab arveid mittemakstud märkida
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+  "/api/Bills/{id}/send-reminder":
+    post:
+      tags:
+      - Bills
+      summary: Saada meeldetuletus arve tasumiseks (admin ainult)
+      description: "Saadab emaili teel meeldetuletuse konkreetse maksmata arve tasumiseks.\r\nEmail
+        saadetakse arve omanikule.\r\n\r\nSample request:\r\n\r\n    POST /api/bills/507f1f77bcf86cd799439011/send-reminder\r\n
+        \   Authorization: Bearer {admin_token}"
+      parameters:
+      - name: id
+        in: path
+        description: Arve ID (lugemise ID)
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Meeldetuletus saadetud edukalt
+        '400':
+          description: Viga meeldetuletuse saatmisel või arve on juba tasutud
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '403':
+          description: Ainult admin saab meeldetuletusi saata
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+  "/api/Bills/send-all-reminders":
+    post:
+      tags:
+      - Bills
+      summary: Saada meeldetuletused kõigile maksmata arvetele (admin ainult)
+      description: "Saadab emaili teel meeldetuletused kõigile kasutajatele, kellel
+        on maksmata arveid.\r\nIgale kasutajale saadetakse üks email tema kõigi maksmata
+        arvete kohta.\r\n\r\nSample request:\r\n\r\n    POST /api/bills/send-all-reminders\r\n
+        \   Authorization: Bearer {admin_token}"
+      responses:
+        '200':
+          description: Meeldetuletused saadetud edukalt
+        '400':
+          description: Viga meeldetuletuste saatmisel
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '403':
+          description: Ainult admin saab massilisi meeldetuletusi saata
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+  "/api/Readings":
+    get:
+      tags:
+      - Readings
+      summary: Tagastab kõik lugemised sisselogitud kasutaja jaoks
+      description: "Admin kasutajad näevad kõiki lugemisi, tavalised kasutajad ainult
+        oma lugemisi.\r\nLugemisi saab filtreerida kuupäevavahemiku järgi.\r\n\r\nSample
+        request:\r\n\r\n    GET /api/readings?startDate=2024-01-01&endDate=2024-12-31"
+      parameters:
+      - name: startDate
+        in: query
+        description: 'Alguskuupäev filtreerimiseks (valikuline, formaat: YYYY-MM-DD)'
+        schema:
+          type: string
+          format: date-time
+      - name: endDate
+        in: query
+        description: 'Lõppkuupäev filtreerimiseks (valikuline, formaat: YYYY-MM-DD)'
+        schema:
+          type: string
+          format: date-time
+      responses:
+        '200':
+          description: Lugemised leiti edukalt
+        '400':
+          description: Viga lugemiste päringul
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+    post:
+      tags:
+      - Readings
+      summary: Loo uus lugemine
+      description: "Võimaldab kasutajal lisada uue veemõõdiku lugemise. \r\nLugemine
+        sisaldab kuupäeva ja veekulu näitu kuupmeetrites.\r\n\r\nSample request:\r\n\r\n
+        \   POST /api/readings\r\n    {\r\n       \"readingDate\": \"2024-11-25T10:00:00Z\",\r\n
+        \      \"waterUsage\": 125.5\r\n    }"
+      requestBody:
+        description: Lugemise loomise andmed (kuupäev ja veekulu)
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/CreateReadingDto"
+          text/json:
+            schema:
+              "$ref": "#/components/schemas/CreateReadingDto"
+          application/*+json:
+            schema:
+              "$ref": "#/components/schemas/CreateReadingDto"
+      responses:
+        '201':
+          description: Lugemine loodud edukalt
+        '400':
+          description: Vigased sisendandmed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ValidationProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+  "/api/Readings/{id}":
+    get:
+      tags:
+      - Readings
+      summary: Tagastab ühe lugemise ID järgi
+      description: "Võimaldab vaadata konkreetse lugemise detaile. \r\nTavalised kasutajad
+        saavad vaadata ainult oma lugemisi, admin kasutajad kõiki.\r\n\r\nSample request:\r\n\r\n
+        \   GET /api/readings/507f1f77bcf86cd799439011"
+      parameters:
+      - name: id
+        in: path
+        description: Lugemise unikaalne identifikaator (MongoDB ObjectId)
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Lugemine leiti edukalt
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '403':
+          description: Kasutajal puudub ligipääs sellele lugemisele
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '404':
+          description: Lugemist ei leitud
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+    put:
+      tags:
+      - Readings
+      summary: Uuenda olemasolevat lugemist
+      description: "Võimaldab uuendada olemasolevat lugemist. \r\nTavalised kasutajad
+        saavad uuendada ainult oma lugemisi, admin kasutajad kõiki.\r\n\r\nSample
+        request:\r\n\r\n    PUT /api/readings/507f1f77bcf86cd799439011\r\n    {\r\n
+        \      \"readingDate\": \"2024-11-25T10:00:00Z\",\r\n       \"waterUsage\":
+        130.0\r\n    }"
+      parameters:
+      - name: id
+        in: path
+        description: Lugemise ID
+        required: true
+        schema:
+          type: string
+      requestBody:
+        description: Uuendatavad andmed (kuupäev ja/või veekulu)
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/UpdateReadingDto"
+          text/json:
+            schema:
+              "$ref": "#/components/schemas/UpdateReadingDto"
+          application/*+json:
+            schema:
+              "$ref": "#/components/schemas/UpdateReadingDto"
+      responses:
+        '200':
+          description: Lugemine uuendatud edukalt
+        '400':
+          description: Vigased sisendandmed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ValidationProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '403':
+          description: Kasutajal puudub ligipääs selle lugemise muutmiseks
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+    delete:
+      tags:
+      - Readings
+      summary: Kustuta lugemine
+      description: "Kustutab lugemise püsivalt. Seda tegevust ei saa tagasi võtta.\r\nTavalised
+        kasutajad saavad kustutada ainult oma lugemisi, admin kasutajad kõiki.\r\n\r\nSample
+        request:\r\n\r\n    DELETE /api/readings/507f1f77bcf86cd799439011"
+      parameters:
+      - name: id
+        in: path
+        description: Lugemise ID
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Lugemine kustutatud edukalt
+        '400':
+          description: Viga lugemise kustutamisel
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '403':
+          description: Kasutajal puudub ligipääs selle lugemise kustutamiseks
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+  "/api/Reports/annual":
+    get:
+      tags:
+      - Reports
+      summary: Tagastab aastaaruande maksetest
+      description: "Admin saab näha kõigi kasutajate aastaaruannet, tavalised kasutajad
+        näevad ainult oma andmeid.\r\nKui aastat ei määrata, kasutatakse käesolevat
+        aastat.\r\n\r\nSample request:\r\n\r\n    GET /api/reports/annual?year=2024"
+      parameters:
+      - name: year
+        in: query
+        description: Aasta (valikuline, vaikimisi käesolev aasta)
+        schema:
+          type: integer
+          format: int32
+      responses:
+        '200':
+          description: Aastaaruanne edukalt loodud
+        '400':
+          description: Viga aruande koostamisel
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+  "/api/Users/me":
+    get:
+      tags:
+      - Users
+      summary: Tagastab sisselogitud kasutaja andmed
+      description: "Võimaldab kasutajal vaadata oma profiili andmeid, sealhulgas email,
+        nimi, korteri number ja roll.\r\n\r\nSample request:\r\n\r\n    GET /api/users/me\r\n
+        \   Authorization: Bearer {your_token}"
+      responses:
+        '200':
+          description: Kasutaja andmed edukalt leitud
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/UserDto"
+        '401':
+          description: Autentimine puudub või token on kehtetu
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '404':
+          description: Kasutajat ei leitud
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+    put:
+      tags:
+      - Users
+      summary: Uuendab sisselogitud kasutaja andmeid
+      description: "Võimaldab kasutajal uuendada oma profiili andmeid (nimi, email,
+        korteri number).\r\n\r\nSample request:\r\n\r\n    PUT /api/users/me\r\n    {\r\n
+        \      \"name\": \"Uus Nimi\",\r\n       \"email\": \"uus.email@example.com\",\r\n
+        \      \"apartmentNumber\": \"102\"\r\n    }"
+      requestBody:
+        description: Uuendatavad kasutaja andmed
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/UpdateUserDto"
+          text/json:
+            schema:
+              "$ref": "#/components/schemas/UpdateUserDto"
+          application/*+json:
+            schema:
+              "$ref": "#/components/schemas/UpdateUserDto"
+      responses:
+        '200':
+          description: Kasutaja andmed uuendatud edukalt
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/UserDto"
+        '400':
+          description: Vigased sisendandmed või email on juba kasutusel
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ValidationProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+    delete:
+      tags:
+      - Users
+      summary: Kustutab sisselogitud kasutaja konto
+      description: "Kustutab sisselogitud kasutaja konto püsivalt. Seda tegevust ei
+        saa tagasi võtta.\r\nKõik kasutaja lugemised ja arved kustutatakse samuti.\r\n\r\nSample
+        request:\r\n\r\n    DELETE /api/users/me\r\n    Authorization: Bearer {your_token}"
+      responses:
+        '200':
+          description: Konto kustutatud edukalt
+        '400':
+          description: Viga konto kustutamisel
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+  "/api/Users/me/change-password":
+    post:
+      tags:
+      - Users
+      summary: Muuda sisselogitud kasutaja parooli
+      description: "Võimaldab kasutajal muuta oma parooli. Nõutav on vana parool kinnitamiseks.\r\n\r\nSample
+        request:\r\n\r\n    POST /api/users/me/change-password\r\n    {\r\n       \"oldPassword\":
+        \"VanaParool123!\",\r\n       \"newPassword\": \"UusParool456!\"\r\n    }"
+      requestBody:
+        description: Parooli muutmise andmed (vana ja uus parool)
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ChangePasswordDto"
+          text/json:
+            schema:
+              "$ref": "#/components/schemas/ChangePasswordDto"
+          application/*+json:
+            schema:
+              "$ref": "#/components/schemas/ChangePasswordDto"
+      responses:
+        '200':
+          description: Parool muudetud edukalt
+        '400':
+          description: Vana parool on vale või uus parool ei vasta nõuetele
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ValidationProblemDetails"
+        '401':
+          description: Autentimine puudub
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProblemDetails"
+components:
+  schemas:
+    ChangePasswordDto:
+      required:
+      - confirmPassword
+      - currentPassword
+      - newPassword
+      type: object
+      properties:
+        currentPassword:
+          minLength: 1
+          type: string
+        newPassword:
+          minLength: 6
+          type: string
+        confirmPassword:
+          minLength: 1
+          type: string
+      additionalProperties: false
+    CreateReadingDto:
+      required:
+      - apartmentNumber
+      - coldWater
+      - date
+      - hotWater
+      type: object
+      properties:
+        apartmentNumber:
+          minLength: 1
+          type: string
+        date:
+          type: string
+          format: date-time
+        coldWater:
+          type: number
+          format: double
+        hotWater:
+          type: number
+          format: double
+      additionalProperties: false
+    LoginDto:
+      required:
+      - email
+      - password
+      type: object
+      properties:
+        email:
+          minLength: 1
+          type: string
+          format: email
+        password:
+          minLength: 1
+          type: string
+      additionalProperties: false
+    LoginResponseDto:
+      type: object
+      properties:
+        token:
+          type: string
+          nullable: true
+        user:
+          "$ref": "#/components/schemas/UserDto"
+      additionalProperties: false
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+          nullable: true
+        title:
+          type: string
+          nullable: true
+        status:
+          type: integer
+          format: int32
+          nullable: true
+        detail:
+          type: string
+          nullable: true
+        instance:
+          type: string
+          nullable: true
+      additionalProperties: {}
+    RegisterDto:
+      required:
+      - apartmentNumber
+      - email
+      - name
+      - password
+      type: object
+      properties:
+        email:
+          minLength: 1
+          type: string
+          format: email
+        password:
+          minLength: 5
+          type: string
+        name:
+          minLength: 1
+          type: string
+        apartmentNumber:
+          minLength: 1
+          type: string
+      additionalProperties: false
+    UpdateReadingDto:
+      type: object
+      properties:
+        coldWater:
+          type: number
+          format: double
+          nullable: true
+        hotWater:
+          type: number
+          format: double
+          nullable: true
+        isPaid:
+          type: boolean
+          nullable: true
+      additionalProperties: false
+    UpdateUserDto:
+      type: object
+      properties:
+        name:
+          type: string
+          nullable: true
+        apartmentNumber:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+      additionalProperties: false
+    UserDto:
+      type: object
+      properties:
+        id:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        name:
+          type: string
+          nullable: true
+        apartmentNumber:
+          type: string
+          nullable: true
+        role:
+          type: string
+          nullable: true
+      additionalProperties: false
+    ValidationProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+          nullable: true
+        title:
+          type: string
+          nullable: true
+        status:
+          type: integer
+          format: int32
+          nullable: true
+        detail:
+          type: string
+          nullable: true
+        instance:
+          type: string
+          nullable: true
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          nullable: true
+      additionalProperties: {}
+  securitySchemes:
+    Bearer:
+      type: apiKey
+      description: "JWT Authorization header using the Bearer scheme. \r\n                      Enter
+        'Bearer' [space] and then your token in the text input below.\r\n                      Example:
+        'Bearer 12345abcdef'"
+      name: Authorization
+      in: header
+security:
+- Bearer: []
